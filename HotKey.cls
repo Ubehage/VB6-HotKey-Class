@@ -25,6 +25,7 @@ Public Type HOTKEY_Item
 End Type
 
 Dim m_hWnd As Long
+Dim m_Subclassed As Boolean
 Dim m_HotKeys As Long
 Dim m_HotKey() As HOTKEY_Item
 
@@ -44,18 +45,16 @@ Public Property Get HotKey(Optional Index As Long, Optional KeyCode As VBRUN.Key
     hkIndex = Index
   End If
   If (hkIndex > 0 And hkIndex <= m_HotKeys) Then
-    HotKey = m_HotKey(Index)
+    HotKey = m_HotKey(hkIndex)
   End If
 End Property
 Public Property Let hWnd(New_hWnd As Long)
   If Not m_hWnd = New_hWnd Then
-    If IsHotkeyhWndRegistered(m_hWnd) Then
-      UnregisterAllHotKeys
-      Call UnregisterHotkeyhWnd(m_hWnd)
-    End If
+    UnregisterAllHotKeys
+    ReleaseWindow
     m_hWnd = New_hWnd
     If Not m_hWnd = 0 Then
-      Call RegisterHotkeyhWnd(m_hWnd)
+      m_Subclassed = Not (RegisterHotkeyhWnd(m_hWnd) = 0)
     End If
   End If
 End Property
@@ -63,7 +62,7 @@ End Property
 Public Function RegisterHotKey(KeyCode As VBRUN.KeyCodeConstants, Optional SpecialKeys As RegisterHotKeyModifiers = hkControl Or hkShift) As Boolean
   If Not m_hWnd = 0 Then
     If Not IsHotKeyRegistered(KeyCode, SpecialKeys) Then
-      If RegisterNewHotKey(m_hWnd, Me, KeyCode, SpecialKeys) Then
+      If RegisterNewHotKey(m_hWnd, ObjPtr(Me), KeyCode, SpecialKeys) Then
         RegisterHotKey = True
         If (m_HotKeys Mod 10) = 0 Then
           ReDim Preserve m_HotKey(1 To (m_HotKeys + 10)) As HOTKEY_Item
@@ -83,7 +82,7 @@ Public Function UnRegisterHotKey(KeyCode As VBRUN.KeyCodeConstants, Optional Spe
   Dim hIndex As Long
   hIndex = GetHotkeyIndex(KeyCode, SpecialKeys)
   If Not hIndex = 0 Then
-    If ReleaseHotkey(KeyCode, SpecialKeys) Then
+    If ReleaseHotkey(ObjPtr(Me), KeyCode, SpecialKeys) Then
       For i = hIndex To (m_HotKeys - 1)
         With m_HotKey(i)
           .Key = m_HotKey((i + 1)).Key
@@ -125,9 +124,19 @@ End Function
 
 Friend Sub HotKeyPressedNow(HotkeyTrigger As VBRUN.KeyCodeConstants, HotkeyModifier As RegisterHotKeyModifiers)
   Dim hIndex As Long
+  Dim PressedKey As HOTKEY_Item
   hIndex = GetHotkeyIndex(HotkeyTrigger, HotkeyModifier)
   If (hIndex > 0 And hIndex <= m_HotKeys) Then
-    RaiseEvent HotkeyPressed(m_HotKey(hIndex))
+    ' Raise a copy: the event handler may unregister hotkeys, which resizes m_HotKey.
+    PressedKey = m_HotKey(hIndex)
+    RaiseEvent HotkeyPressed(PressedKey)
+  End If
+End Sub
+
+Private Sub ReleaseWindow()
+  If m_Subclassed Then
+    Call UnregisterHotkeyhWnd(m_hWnd)
+    m_Subclassed = False
   End If
 End Sub
 
@@ -161,23 +170,8 @@ Private Function GetHotkeyIndex(KeyCode As VBRUN.KeyCodeConstants, SpecialKeys A
   Next
 End Function
 
-Private Function GetKeyModifierFromCode(Modifier As Integer) As RegisterHotKeyModifiers
-  Select Case Modifier
-    Case hkAlt
-      GetKeyModifierFromCode = hkAlt
-    Case hkControl
-      GetKeyModifierFromCode = hkControl
-    Case hkShift
-      GetKeyModifierFromCode = hkShift
-  End Select
-End Function
-
 Private Sub Class_Terminate()
   UnregisterAllHotKeys
-  If Not m_hWnd = 0 Then
-    If IsHotkeyhWndRegistered(m_hWnd) Then
-      Call UnregisterHotkeyhWnd(m_hWnd)
-    End If
-  End If
+  ReleaseWindow
 End Sub
 
